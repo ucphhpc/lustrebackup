@@ -159,7 +159,9 @@ def create_snapshots_dict(configuration,
 
     (snapshot_raw_temp_fd, snapshot_raw_temp_filepath) \
         = make_temp_file(dir=snapshot_path)
-
+    # NOTE: Only the path is used, the file is (re)opened by
+    #       snapshot_list_mgs / shellexec, so close the mkstemp fd
+    os.close(snapshot_raw_temp_fd)
     # resolve list_snapshot_name from snapshot_timestamp if needed and possible
     # NOTE: If both snapshot_timestamp and snapshot_name are None
     #       then list_snapshot_name is left None and the full snapshot list
@@ -233,8 +235,6 @@ def create_snapshots_dict(configuration,
 
     if persistent is False:
         # Remove raw tempfile
-        if snapshot_raw_temp_fd is not None:
-            os.close(snapshot_raw_temp_fd)
         status = delete_file(configuration,
                              snapshot_raw_temp_filepath,
                              allow_missing=True,
