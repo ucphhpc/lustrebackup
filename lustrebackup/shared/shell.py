@@ -35,61 +35,51 @@ from lustrebackup.shared.base import force_unicode
 
 def shellexec(configuration,
               command,
-              args=[],
+              args=None,
               stdout_filepath=None,
               stderr_filepath=None,
               logger=None):
     """Executes command
     Returns (exit_code, stdout, stderr) of subprocess"""
-    result = 0
     if logger is None:
         logger = configuration.logger
-    stdout_handle = subprocess.PIPE
-    stderr_handle = subprocess.PIPE
-    if stdout_filepath is not None:
-        stdout_handle = open(stdout_filepath, "w+")
-    if stderr_filepath is not None:
-        stderr_handle = open(stderr_filepath, "w+")
     __args = shlex.split(command)
-    __args.extend(args)
-    # logger.debug("__args: %s" % __args)
-    process = subprocess.Popen(
-        __args, stdout=stdout_handle, stderr=stderr_handle)
-    stdout, stderr = process.communicate()
-    rc = process.wait()
+    if args:
+        __args.extend(args)
+
+    stdout_handle = stderr_handle = None
+    try:
+        stdout_handle = open(stdout_filepath, "w+") \
+            if stdout_filepath is not None else subprocess.PIPE
+        stderr_handle = open(stderr_filepath, "w+") \
+            if stderr_filepath is not None else subprocess.PIPE
+
+        with subprocess.Popen(__args,
+                              stdout=stdout_handle,
+                              stderr=stderr_handle,
+                              stdin=subprocess.DEVNULL,
+                              close_fds=True) as process:
+            stdout, stderr = process.communicate()
+            rc = process.returncode
+    except OSError as err:
+        rc = -1
+        logger.error("shellexec: failed to run %s: %s" % (__args, err))
+    finally:
+        for handle in (stdout_handle, stderr_handle):
+            if handle not in (None, subprocess.PIPE):
+                handle.close()
 
     if stdout_filepath:
         stdout = stdout_filepath
-        stdout_handle.close()
     if stderr_filepath:
         stderr = stderr_filepath
-        stderr_handle.close()
-
-    # Close stdin, stdout and stderr FDs if they exists
-    if process.stdin:
-        process.stdin.close()
-    if process.stdout:
-        process.stdout.close()
-    if process.stderr:
-        process.stderr.close()
-
     if stdout:
         stdout = force_unicode(stdout)
     if stderr:
         stderr = force_unicode(stderr)
-    if result != 0:
-        logger.error("shellexec: %s %s: rc: %s, stdout: %s, error: %s"
-                     % (command,
-                        " ".join(__args),
-                        rc,
-                        stdout,
-                        stderr))
-    # else:
-    #    logger.debug("%s %s: rc: %s, stdout: %s, error: %s" \
-    #            % (command,
-    #            " ".join(args),
-    #            rc,
-    #            stdout,
-    #            stderr))
+
+    if rc != 0:
+        logger.error("shellexec: %s: rc: %s, stdout: %s, error: %s"
+                     % (" ".join(__args), rc, stdout, stderr))
 
     return (rc, stdout, stderr)
